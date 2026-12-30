@@ -45,9 +45,6 @@ func TestRleDecoderScratchZeroAllocReuse(t *testing.T) {
 	if err != nil || n != total {
 		t.Fatalf("GetBatchWithDict warmup = (%d, %v), want (%d, nil)", n, err, total)
 	}
-	if unpack32Bytes == nil {
-		t.Skip("vectorized unpack32 unavailable; scalar unpack32Default allocates per 32-element group")
-	}
 
 	allocs := testing.AllocsPerRun(20, func() {
 		rdr.Reset(encoded)
@@ -87,3 +84,28 @@ func TestRleDecoderScratchZeroAllocReuse(t *testing.T) {
 		t.Fatalf("GetBatchWithDictSpaced allocated %.1f times/run after warmup, want 0", allocs)
 	}
 }
+
+func TestUnpack32DefaultZeroAllocs(t *testing.T) {
+	packed := make([]byte, 4*128)
+	out := make([]uint32, 128)
+	rdr := bytes.NewReader(packed)
+
+	// Warm up the scratch buffer pool once.
+	if _, err := unpack32Default(rdr, out, 32); err != nil {
+		t.Fatalf("warmup unpack32Default: %v", err)
+	}
+
+	for width := 0; width <= 32; width++ {
+		allocs := testing.AllocsPerRun(20, func() {
+			rdr.Reset(packed)
+			n, err := unpack32Default(rdr, out, width)
+			if err != nil || n != len(out) {
+				t.Fatalf("unpack32Default(width=%d) = (%d, %v), want (%d, nil)", width, n, err, len(out))
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("unpack32Default(width=%d) allocated %.1f times/run, want 0", width, allocs)
+		}
+	}
+}
+
